@@ -34,6 +34,31 @@ class MappingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             grid.plan((1.5, 2.5), (5.5, 2.5), radius=1.51)
 
+    def test_frontier_route_uses_known_free_space_and_skips_disconnected_frontier(self):
+        grid = GridMap.empty(0, 0, 6, 4, 1)
+        grid.evidence[:] = [
+            [0, -4, 0, 0, 0, 0],
+            [4, 4, 4, 4, 4, 4],
+            [-4, -4, -4, -4, -4, 0],
+            [4, 4, 4, 4, 4, 4],
+        ]
+        route = grid.frontier_route((.5, 2.5))
+        self.assertEqual(route, [(x + .5, 2.5) for x in range(5)])
+
+    def test_frontier_route_rejects_a_gap_too_narrow_for_the_robot(self):
+        grid = GridMap.empty(0, 0, 8, 7, 1)
+        grid.evidence[:] = 4
+        grid.evidence[1:6, 1:4] = -4
+        grid.evidence[3, 4:7] = -4
+        grid.evidence[3, 7] = 0
+        self.assertEqual(grid.frontier_route((2.5, 3.5))[-1], (6.5, 3.5))
+        self.assertIsNone(grid.frontier_route((2.5, 3.5), radius=.75))
+
+    def test_frontier_route_ends_when_map_is_known(self):
+        grid = GridMap.empty(0, 0, 5, 5, 1)
+        grid.evidence[:] = -4
+        self.assertIsNone(grid.frontier_route((2.5, 2.5)))
+
     def test_nav2_export_origin_row_order_and_roundtrip(self):
         grid = GridMap.empty(-1, -1, 3, 2, 1)
         grid.observe((-0.5, -0.5, 0), [1], 0, 1, 5)

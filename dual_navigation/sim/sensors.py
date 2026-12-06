@@ -10,6 +10,7 @@ ANGLE_MIN = -math.pi
 RAY_COUNT = 180
 ANGLE_INCREMENT = math.tau / RAY_COUNT
 MAX_RANGE = 6.
+MAPPING_CAMERAS = ("map_front", "map_left", "map_rear", "map_right")
 _angles = ANGLE_MIN + np.arange(RAY_COUNT) * ANGLE_INCREMENT
 _directions = np.column_stack((np.cos(_angles), np.sin(_angles), np.zeros(RAY_COUNT)))
 # Group zero is the environment and movable parcels. Omit all robot links.
@@ -31,7 +32,7 @@ def observe_depth_map(renderer, model, data, grid):
     height, width = 32, 48
     angles = np.arange(-45, 46, dtype=float) * math.pi / 180
     cosines = np.cos(angles)
-    for name in ("map_front", "map_left", "map_rear", "map_right"):
+    for name in MAPPING_CAMERAS:
         camera = data.camera(name)
         forward = -camera.xmat.reshape(3, 3)[:, 2]
         focal = (height / 2) / math.tan(math.radians(model.camera(name).fovy.item() / 2))
@@ -61,19 +62,24 @@ def camera_frame(model, data):
                 angle_min=ANGLE_MIN, angle_increment=ANGLE_INCREMENT)
 
 
-def estimate_pick(frame, mask):
-    """Estimate horizontal center from the top face and correct for box height."""
+def mask_points(frame, mask):
+    """Project an RGB mask and aligned depth into base_link."""
     depth = frame["depth"]
     if mask.dtype != bool or mask.shape != depth.shape:
         raise ValueError("detector must return a boolean HxW mask")
     v, u = np.where(mask & np.isfinite(depth) & (depth > 0))
-    if len(v) < 12:
-        raise RuntimeError("too few valid blue box depth pixels")
     z = depth[v, u]
     fx, fy, cx, cy = frame["intrinsics"]
     optical = np.column_stack(((u-cx)*z/fx, (v-cy)*z/fy, z))
     transform = frame["camera_to_base"]
-    points = optical @ transform[:3, :3].T + transform[:3, 3]
+    return optical @ transform[:3, :3].T + transform[:3, 3]
+
+
+def estimate_pick(frame, mask):
+    """Estimate horizontal center from the top face and correct for box height."""
+    points = mask_points(frame, mask)
+    if len(points) < 12:
+        raise RuntimeError("too few valid blue box depth pixels")
     # Reject isolated segmentation/depth edges; the known station work envelope
     # is also disjoint from the arm and far background.
     points = points[(points[:, 0] > .40) & (points[:, 0] < .91)

@@ -70,31 +70,48 @@ class Drive:
         bx, by, _ = pose(robot.data)
         self.travel += math.hypot(bx-px, by-py)
 
-    def waypoint(self, x, y, yaw=None):
+    def waypoint(self, x, y, yaw=None, *, deadline=None, check_step=None, turn_only=False):
         robot = self.robot
         if not robot.stowed():
             raise RuntimeError("arm outside travel pose")
         start = robot.data.time
-        while robot.data.time - start < 28:
+        local_deadline = start + 28
+        end = local_deadline if deadline is None else min(local_deadline, deadline)
+        tick = robot.model.opt.timestep
+        heading_limit = .10 if check_step is not None else .65
+        while True:
+            remaining = math.floor((end - robot.data.time) / tick + 1e-9) * tick
+            if remaining < tick:
+                break
             px, py, heading = pose(robot.data)
             dx, dy = x - px, y - py
             distance = math.hypot(dx, dy)
-            if distance < .017:
+            if turn_only or distance < .017:
                 if yaw is None or abs(wrap(yaw-heading)) < .018:
                     robot.wheels(0., 0.)
-                    robot.advance(.20)
+                    robot.advance(min(.20, remaining))
                     return
                 error = wrap(yaw-heading)
                 v = 0.
             else:
                 error = wrap(math.atan2(dy, dx)-heading)
-                v = min(.42, distance * 1.6) * max(0., math.cos(error)) if abs(error) < .65 else 0.
+                v = min(.42, distance * 1.6) * max(0., math.cos(error)) if abs(error) < heading_limit else 0.
             w = float(np.clip(error * 2.5, -.95, .95))
-            if self.grid is not None and robot.data.time - self.map_stamp >= .28:
+            map_updated = self.grid is not None and robot.data.time - self.map_stamp >= .28
+            if map_updated:
                 observe_depth_map(self.renderer, robot.model, robot.data, self.grid)
                 self.map_stamp = robot.data.time
-            self.guarded_step((v, w), .04)
+            step = min(.04, remaining)
+            if check_step is not None:
+                check_step((v, w), step, map_updated)
+            self.guarded_step((v, w), step)
+            if check_step is not None and self.drive_contacts:
+                robot.wheels(0., 0.)
+                raise RuntimeError("base contact during exploration")
         robot.wheels(0., 0.)
+        if deadline is not None and deadline <= local_deadline:
+            raise TimeoutError("exploration time limit reached")
+        px, py, heading = pose(robot.data)
         raise RuntimeError(f"navigation timeout at ({px:.2f}, {py:.2f}) heading {heading:.2f}, goal ({x}, {y})")
 
 

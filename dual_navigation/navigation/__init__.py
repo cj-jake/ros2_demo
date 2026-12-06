@@ -88,15 +88,29 @@ class GridMap:
                     inflated |= padded[n+dr:n+dr+h, n+dc:n+dc+w]
         return inflated
 
+    def _cell(self, point):
+        x, y = point
+        return (math.floor((y - self.ymin) / self.resolution),
+                math.floor((x - self.xmin) / self.resolution))
+
+    def _center(self, cell):
+        row, col = cell
+        return (self.xmin + (col + .5) * self.resolution,
+                self.ymin + (row + .5) * self.resolution)
+
     def plan(self, start, goal, radius=0.0, allow_unknown=False):
         """A* on 8-connected cells. No diagonal corner cutting. Returns world xy."""
-        blocked = self._blocked(radius, allow_unknown)
+        return self._plan(start, goal, self._blocked(radius, allow_unknown))
+
+    def plan_observed(self, start, goal, radius):
+        """Plan through observed free centers with clearance from obstacles."""
+        return self._plan(start, goal, self.frontier_blocked(radius))
+
+    def _plan(self, start, goal, blocked):
         h, w = blocked.shape
 
         def cell(point):
-            x, y = point
-            c = math.floor((x - self.xmin) / self.resolution)
-            r = math.floor((y - self.ymin) / self.resolution)
+            r, c = self._cell(point)
             if not (0 <= r < h and 0 <= c < w) or blocked[r, c]:
                 raise ValueError(f"waypoint {point} outside traversable space")
             return r, c
@@ -104,15 +118,72 @@ class GridMap:
         first, last = cell(start), cell(goal)
         if first == last:
             return [tuple(start), tuple(goal)] if tuple(start) != tuple(goal) else [tuple(start)]
-        queue = [(math.dist(first, last), 0.0, first)]
+        route = self._search(blocked, first, lambda node: node == last,
+                             lambda node: math.dist(node, last))
+        if route is None:
+            raise ValueError("no traversable path")
+        points = [self._center(node) for node in route]
+        points[0], points[-1] = tuple(start), tuple(goal)
+        return points
+
+    def frontier_route(self, start, radius=0.0, min_distance=0.0):
+        """Find the nearest reachable free cell next to unknown space, or None.
+
+        Path centers stay in known free space with clearance from observed
+        obstacles. The runtime still checks for unseen obstacles.
+        """
+        blocked = self.frontier_blocked(radius)
+        height, width = blocked.shape
+        row, col = first = self._cell(start)
+        if not (0 <= row < height and 0 <= col < width) or blocked[first]:
+            return None
+        unknown = self.evidence == 0
+        adjacent = np.zeros_like(unknown)
+        adjacent[1:] |= unknown[:-1]
+        adjacent[:-1] |= unknown[1:]
+        adjacent[:, 1:] |= unknown[:, :-1]
+        adjacent[:, :-1] |= unknown[:, 1:]
+
+        def is_frontier(node):
+            return (node != first and adjacent[node]
+                    and math.dist(start, self._center(node)) >= min_distance)
+
+        route = self._search(blocked, first, is_frontier, lambda _: 0.0)
+        if route is None:
+            return None
+        return [tuple(start), *(self._center(node) for node in route[1:])]
+
+    def frontier_blocked(self, radius):
+        """Block unknown centers and leave clearance around observed obstacles."""
+        return self._blocked(radius, allow_unknown=True) | (self.evidence >= 0)
+
+    def frontier_route_is_clear(self, route, blocked):
+        """Check consecutive route cells against a current frontier mask."""
+        cells = [self._cell(point) for point in route]
+        h, w = blocked.shape
+        if any(not (0 <= r < h and 0 <= c < w) or blocked[r, c] for r, c in cells):
+            return False
+        return not any(
+            blocked[r, nc] or blocked[nr, c]
+            for (r, c), (nr, nc) in zip(cells, cells[1:])
+            if r != nr and c != nc
+        )
+
+    @staticmethod
+    def _search(blocked, first, is_goal, estimate):
+        h, w = blocked.shape
+        queue = [(estimate(first), 0.0, first)]
         parent = {}
         costs = {first: 0.0}
         while queue:
             _, cost, here = heapq.heappop(queue)
-            if here == last:
-                break
             if cost > costs[here]:
                 continue
+            if is_goal(here):
+                route = [here]
+                while route[-1] != first:
+                    route.append(parent[route[-1]])
+                return route[::-1]
             r, c = here
             for dr, dc in ((1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
                 nr, nc = r + dr, c + dc
@@ -126,16 +197,8 @@ class GridMap:
                 if candidate < costs.get(nxt, math.inf):
                     costs[nxt] = candidate
                     parent[nxt] = here
-                    heapq.heappush(queue, (candidate + math.dist(nxt, last), candidate, nxt))
-        else:
-            raise ValueError("no traversable path")
-        route = [last]
-        while route[-1] != first:
-            route.append(parent[route[-1]])
-        points = [(self.xmin + (c + 0.5) * self.resolution, self.ymin + (r + 0.5) * self.resolution)
-                  for r, c in reversed(route)]
-        points[0], points[-1] = tuple(start), tuple(goal)
-        return points
+                    heapq.heappush(queue, (candidate + estimate(nxt), candidate, nxt))
+        return None
 
     def save(self, path):
         """Write a Nav2 trinary PGM/YAML pair; JSON metadata is valid YAML."""

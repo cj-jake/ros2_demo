@@ -38,6 +38,36 @@ MUJOCO_GL=egl .venv/bin/python -m sim.benchmark --navigation both --runs 12 \
 
 仿真和训练工具用 Python。**部署端视觉导航推理、任务编排、底盘互锁均用 C++**。桌面目标分割依旧支持 Python 轻量模型或 Meta SAM，两个导航模式共用同一抓取流程。
 
+## 自主探索建图（仿真）
+
+从 `dual_navigation/` 运行：
+
+```sh
+MUJOCO_GL=egl .venv/bin/python -m sim.explore \
+  --map artifacts/runs/explored --report artifacts/runs/exploration.json
+```
+
+机器人从空白栅格出发，用深度相机更新地图。它在已观测的可通行区域内找路径，驶向靠近未知区域的点；新观测使路线不可通行时停车重选。速度仍经过现有的独立雷达停车保护。选点使用栅格搜索，无需训练模型或配置 A/B 工位。
+
+程序停车后保存 `explored.pgm` 和 `explored.yaml`。报告记录已观测格数、到达的探索点、重规划次数及停止原因：
+
+- `no_reachable_frontiers`：当前地图上没有满足可达和间距要求的探索点。障碍后面仍可能有未知区域。
+- `time_limit`、`goal_limit`：达到仿真用时或路线尝试次数上限，分别用 `--time-limit`（秒）和 `--max-goals` 设置。地图在达到上限时也会保存。
+- `navigation_failed`：导航未能继续，保留部分地图并返回非零退出码。
+
+此入口验证仿真中的探索决策，沿用仿真底盘位姿；ROS 端的 SLAM 建图启动方式见 [ROS 说明](ros/README.md)。
+
+## 输入任务并执行（仿真）
+
+```sh
+MUJOCO_GL=egl .venv/bin/python -m sim.task \
+  --task '把蓝盒放进托盘' --viewer --report artifacts/runs/text-task.json
+```
+
+无桌面时去掉 `--viewer`。第一版接受这条中文任务，使用一只蓝盒和便于摄像头识别的绿色托盘。可通过 `--seed 4` 改变物体和工位位置。机器人从 RGB-D 观测中找目标，用深度地图规划到可达的停靠点，停下后重新拍摄以定位抓取点和放置点。目标不在当前视野或停靠点不可达时，会换朝向或继续探索。
+
+报告记录视觉观测、最终阶段和仿真物理验收结果。只有蓝盒被双指抬起、最终静置在托盘内且不再接触机械臂，任务才报告成功。无法识别目标或执行失败时，返回非零退出码，并报告失败阶段。
+
 ## 训练与部署
 
 ```sh
