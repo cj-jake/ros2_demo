@@ -1,0 +1,10 @@
+# Fake devices only. No hardware controller loads in the associated test.
+base_guard:
+  ros__parameters:
+    stow_rad: [0.0, -1.57, 1.57, -1.57, -1.57, 0.0]
+    lidar_frame: laser
+    lidar_xy_yaw: [0.0, 0.0, 0.0]
+pick_mission:
+  ros__parameters:
+    enable_motion: false
+    stow_rad: [0.0, -1.57, 1.57, -1.57, -1.57, 0.0]

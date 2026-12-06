@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export ROS_DOMAIN_ID=89
+mkdir -p artifacts/runs
+mkdir -p .runtime
+MUJOCO_GL="${MUJOCO_GL:-egl}" .venv/bin/python -m sim.demo --seed 1 \
+  --record artifacts/runs/sample.npz --map artifacts/runs/room --report artifacts/runs/demo.json \
+  > .runtime/simulation.log
+exec bash scripts/ros-env bash -c '
+  set -e
+  source .runtime/ros-install/setup.bash
+  python3 ros/configure_nav2.py .runtime/nav2.yaml
+  ros2 launch mobile_pick bringup.launch.py mode:=mock localize:=false \
+    map:="$PWD/artifacts/runs/room.yaml" nav2_params:="$PWD/.runtime/nav2.yaml" \
+    > .runtime/planners.log 2>&1 &
+  launcher=$!
+  cleanup() { kill -TERM "$launcher" 2>/dev/null || true; wait "$launcher" || true; }
+  trap cleanup EXIT
+  python3 ros/planner_smoke.py artifacts/runs/sample.npz
+'

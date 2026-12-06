@@ -1,0 +1,59 @@
+<mujoco model="mobile pick and place">
+  <compiler angle="radian" autolimits="true"/>
+  <option timestep=".002" integrator="implicitfast" cone="elliptic" impratio="8"/>
+  <visual><map znear=".008" zfar="8"/></visual>
+  <asset>
+    <model name="manipulator" file="assets/ur5e/ur5e.xml"/>
+  </asset>
+  <default>
+    <default class="wheel">
+      <joint type="hinge" axis="0 1 0" armature=".07" damping=".06"/>
+      <geom type="cylinder" size=".095 .027" quat="1 1 0 0" mass="2" friction="1.5 .002 .0001" group="1" rgba=".07 .08 .08 1"/>
+    </default>
+    <default class="caster">
+      <geom type="sphere" size=".032" mass=".1" friction=".008 .0001 .00001" priority="2" group="1" rgba=".3 .32 .32 1"/>
+    </default>
+    <default class="station">
+      <geom type="box" size=".24 .29 .22" rgba=".58 .43 .29 1"/>
+    </default>
+  </default>
+  <worldbody>
+    <light pos="0 0 4" dir="0 0 -1" directional="true" diffuse=".85 .85 .85"/>
+    <geom name="floor" type="plane" size="5 5 .1" rgba=".54 .55 .50 1"/>
+    <geom class="station" name="A" pos=".70 0 .22"/>
+    <geom class="station" name="B_table" pos=".70 1.8 .22" rgba=".43 .51 .39 1"/>
+    <geom name="B" type="box" pos=".70 1.8 .445" size=".115 .11 .005" rgba=".31 .39 .32 1"/>
+    <geom type="box" pos=".585 1.8 .456" size=".004 .114 .009" rgba=".23 .29 .24 1"/>
+    <geom type="box" pos=".815 1.8 .456" size=".004 .114 .009" rgba=".23 .29 .24 1"/>
+    <geom type="box" pos=".70 1.69 .456" size=".118 .004 .009" rgba=".23 .29 .24 1"/>
+    <geom type="box" pos=".70 1.91 .456" size=".118 .004 .009" rgba=".23 .29 .24 1"/>
+    <geom name="column" type="cylinder" size=".13 .45" pos="0 .9 .45" rgba=".8 .47 .13 1"/>
+    <geom name="back_wall" type="box" size=".05 3 .55" pos="1.3 .8 .55" rgba=".73 .71 .68 1"/>
+    <body name="box" pos=".68 0 .47">
+      <freejoint name="box_free"/>
+      <geom name="parcel" type="box" size=".025 .025 .025" mass=".065" rgba=".025 .10 .94 1" friction="1 .005 .0001"/>
+    </body>
+    <!-- base_link origin is the axle center projected onto the floor. -->
+    <body name="base_link" pos="-1.25 -.25 .001">
+      <freejoint name="platform"/>
+      <geom name="chassis" group="1" type="box" pos="0 0 .174" size=".265 .21 .078" mass="70" rgba=".21 .26 .27 1"/>
+      <geom class="caster" pos="-.23 0 .032"/>
+      <geom class="caster" pos=".23 0 .032"/>
+      <body name="left_wheel" pos="0 .228 .095" childclass="wheel">
+        <joint name="left_axle"/><geom/>
+      </body>
+      <body name="right_wheel" pos="0 -.228 .095" childclass="wheel">
+        <joint name="right_axle"/><geom/>
+      </body>
+      <geom name="mast" group="1" type="capsule" fromto="-.19 -.17 .23 -.19 -.17 1.14" size=".018" mass=".6" rgba=".25 .27 .28 1"/>
+      <geom group="1" type="box" pos="-.18 -.17 1.14" size=".035 .055 .025" mass=".12" rgba=".12 .12 .13 1"/>
+      <camera name="rgbd" pos="-.14 -.17 1.14" xyaxes=".20 -.98 0 .62 .126 .77" fovy="49"/>
+      <site name="laser" pos="0 0 .265" size=".01" group="4"/>
+      <frame pos=".105 .02 .252"><attach model="manipulator" body="base" prefix="ur_"/></frame>
+    </body>
+  </worldbody>
+  <actuator>
+    <velocity name="left_motor" joint="left_axle" kv="40" forcerange="-38 38"/>
+    <velocity name="right_motor" joint="right_axle" kv="40" forcerange="-38 38"/>
+  </actuator>
+</mujoco>

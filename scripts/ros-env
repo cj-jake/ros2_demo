@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Run against the host ROS installation + project-local apt packages.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+runtime="$root/.runtime"
+mkdir -p "$runtime/home" "$runtime/tmp" "$runtime/ros/log" "$runtime/cache"
+mounts=(--ro-bind / /)
+for prefix in /usr /opt /etc; do
+  if [[ -d "$runtime/root$prefix" ]]; then
+    mounts+=(--overlay-src "$prefix" --overlay-src "$runtime/root$prefix" --ro-overlay "$prefix")
+  fi
+done
+exec bwrap "${mounts[@]}" --proc /proc --dev-bind /dev /dev \
+  --bind "$root" "$root" --bind "$runtime/tmp" /tmp --chdir "$root" \
+  --setenv HOME "$runtime/home" --setenv XDG_CACHE_HOME "$runtime/cache" \
+  --setenv ROS_HOME "$runtime/ros" --setenv ROS_LOG_DIR "$runtime/ros/log" \
+  --setenv ROS_AUTOMATIC_DISCOVERY_RANGE LOCALHOST \
+  --setenv ROS_DOMAIN_ID "${ROS_DOMAIN_ID:-73}" \
+  bash -c 'source /opt/ros/lyrical/setup.bash && exec "$@"' _ "$@"

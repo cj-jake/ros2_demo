@@ -1,0 +1,12 @@
+.venv/
+.runtime/
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+build/
+install/
+log/
+artifacts/runs/
+MUJOCO_LOG.TXT
+ros/.work/

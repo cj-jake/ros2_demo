@@ -1,0 +1,132 @@
+"""Differential drive waypoint tracking with an independent scan veto."""
+
+import math
+
+import numpy as np
+
+from .sensors import ANGLE_INCREMENT, ANGLE_MIN, observe_depth_map, scan
+
+
+def gate_velocity(v, w, ranges, angle_min, angle_increment, age):
+    """Fail closed if scan is absent/stale; veto occupied swept footprint."""
+    if ranges is None or not 0 <= age <= .25 or not all(map(math.isfinite, (v, w, angle_min, angle_increment))):
+        return 0., 0.
+    ranges = np.asarray(ranges)
+    if ranges.ndim != 1 or len(ranges) < 3 or not np.isfinite(ranges).all() or (ranges <= 0).any():
+        return 0., 0.
+    angles = angle_min + np.arange(len(ranges)) * angle_increment
+    xs, ys = ranges * np.cos(angles), ranges * np.sin(angles)
+    for t in (0., .16, .32, .48, .64):
+        c, s = math.cos(w*t), math.sin(w*t)
+        dx = v * t if abs(w) < 1e-6 else v * s / w
+        dy = 0. if abs(w) < 1e-6 else v * (1-c) / w
+        rx = (xs-dx)*c + (ys-dy)*s
+        ry = -(xs-dx)*s + (ys-dy)*c
+        if np.any((np.abs(rx) <= .29) & (np.abs(ry) <= .28)):
+            return 0., 0.
+    return v, w
+
+
+def wrap(angle):
+    return math.atan2(math.sin(angle), math.cos(angle))
+
+
+def pose(data):
+    base = data.body("base_link")
+    return (*base.xpos[:2], math.atan2(base.xmat[3], base.xmat[0]))
+
+
+class Drive:
+    def __init__(self, robot, grid=None, renderer=None):
+        self.robot = robot
+        self.grid = grid
+        self.renderer = renderer
+        self.ranges = None
+        self.stamp = -1.
+        self.scan_disabled = False
+        self.travel = 0.
+        self.vetoes = 0
+        self.policy_steps = 0
+        self.map_stamp = -1.
+        self.drive_contacts = 0
+        self.floor = robot.model.geom("floor").id
+
+    def guarded_step(self, candidate, step):
+        robot = self.robot
+        px, py, _ = pose(robot.data)
+        if not self.scan_disabled and robot.data.time - self.stamp >= .10:
+            self.ranges = scan(robot.model, robot.data)
+            self.stamp = robot.data.time
+        allowed = gate_velocity(*candidate, self.ranges, ANGLE_MIN, ANGLE_INCREMENT,
+                                robot.data.time-self.stamp)
+        self.vetoes += int(allowed != candidate)
+        robot.wheels(*allowed)
+        robot.advance(step)
+        groups = robot.model.geom_group
+        for a, b in robot.data.contact.geom:
+            if self.floor not in (a, b) and {groups[a], groups[b]} == {0, 1}:
+                self.drive_contacts += 1
+                break
+        bx, by, _ = pose(robot.data)
+        self.travel += math.hypot(bx-px, by-py)
+
+    def waypoint(self, x, y, yaw=None):
+        robot = self.robot
+        if not robot.stowed():
+            raise RuntimeError("arm outside travel pose")
+        start = robot.data.time
+        while robot.data.time - start < 28:
+            px, py, heading = pose(robot.data)
+            dx, dy = x - px, y - py
+            distance = math.hypot(dx, dy)
+            if distance < .017:
+                if yaw is None or abs(wrap(yaw-heading)) < .018:
+                    robot.wheels(0., 0.)
+                    robot.advance(.20)
+                    return
+                error = wrap(yaw-heading)
+                v = 0.
+            else:
+                error = wrap(math.atan2(dy, dx)-heading)
+                v = min(.42, distance * 1.6) * max(0., math.cos(error)) if abs(error) < .65 else 0.
+            w = float(np.clip(error * 2.5, -.95, .95))
+            if self.grid is not None and robot.data.time - self.map_stamp >= .28:
+                observe_depth_map(self.renderer, robot.model, robot.data, self.grid)
+                self.map_stamp = robot.data.time
+            self.guarded_step((v, w), .04)
+        robot.wheels(0., 0.)
+        raise RuntimeError(f"navigation timeout at ({px:.2f}, {py:.2f}) heading {heading:.2f}, goal ({x}, {y})")
+
+
+class VisualDrive(Drive):
+    def __init__(self, robot, renderer, policy, camera_disabled=False):
+        super().__init__(robot, renderer=renderer)
+        self.policy = policy
+        self.camera_disabled = camera_disabled
+
+    def waypoint(self, x, y, yaw=0.):
+        from visual_nav.geometry import body_goal
+        robot = self.robot
+        if not robot.stowed():
+            raise RuntimeError("arm outside travel pose")
+        start = robot.data.time
+        while robot.data.time - start < 34:
+            relative = body_goal(pose(robot.data), (x, y, yaw))
+            landed = math.hypot(*relative[:2]) < .045
+            if landed and abs(relative[2]) < .085:
+                robot.wheels(0., 0.)
+                robot.advance(.20)
+                return
+            if self.camera_disabled:
+                raise RuntimeError("navigation camera unavailable")
+            self.renderer.update_scene(robot.data, camera="drive_depth")
+            depth = self.renderer.render()
+            candidate = self.policy.command(depth, relative)
+            self.policy_steps += 1
+            if landed:
+                # Final in-place alignment uses the measured dock heading.
+                candidate = (0., float(np.clip(relative[2]*2.5, -.55, .55)))
+            self.guarded_step(candidate, .08)
+        robot.wheels(0., 0.)
+        px, py, heading = pose(robot.data)
+        raise RuntimeError(f"visual policy timeout at ({px:.2f}, {py:.2f}) heading {heading:.2f}, goal ({x}, {y})")

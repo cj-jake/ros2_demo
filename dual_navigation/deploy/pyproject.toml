@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "robot-deploy-runtime"
+version = "0.1.0"
+description = "Robot RGB-D replay and deployment interlocks"
+requires-python = ">=3.12"
+dependencies = ["numpy"]
+
+[project.scripts]
+robot-replay = "deploy.replay:main"
+robot-verify-mock = "deploy.verify:main"
+robot-vision = "vision.ros_node:main"
+
+[tool.setuptools.packages.find]
+include = ["deploy", "vision", "vision.*", "visual_nav"]
+namespaces = false
+
+[tool.setuptools.package-data]
+vision = ["tabletop.json"]
+visual_nav = ["depth_policy.txt", "training.json"]

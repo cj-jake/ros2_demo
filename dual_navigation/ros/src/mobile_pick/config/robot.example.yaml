@@ -1,0 +1,21 @@
+# Uncomment after measuring on the installed robot. Missing arrays block motion.
+base_guard:
+  ros__parameters:
+    use_sim_time: false
+    # stow_rad: [joint1, joint2, joint3, joint4, joint5, joint6]
+    # lidar_frame: actual_scan_frame
+    # lidar_xy_yaw: [x, y, yaw]  # calibrated in base_footprint
+    # stop_half_length_m: 0.29
+    # stop_half_width_m: 0.28
+pick_mission:
+  ros__parameters:
+    enable_motion: false
+    # stow_rad: [joint1, joint2, joint3, joint4, joint5, joint6]
+    # dock_a: [x, y, yaw]   # map frame
+    # dock_b: [x, y, yaw]
+    # table_a_box: [cx, cy, cz, x_size, y_size, z_size]  # base_link frame
+    # table_b_box: [cx, cy, cz, x_size, y_size, z_size]
+    # drop_tool_xyz: [x, y, z]
+    tool_above_center_m: 0.0
+    gripper_open: 0.0
+    gripper_close: 0.0

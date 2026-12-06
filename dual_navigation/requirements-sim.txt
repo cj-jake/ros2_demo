@@ -1,0 +1,11 @@
+# Tested on Ubuntu 26.04 / CPython 3.14 / x86_64.
+numpy==2.5.4
+mujoco==3.16.0
+absl-py==2.5.1
+etils==1.15.0
+fsspec==2026.9.0
+glfw==2.11.0
+pyopengl==3.1.10
+typing_extensions==4.16.0
+websockets==17.4
+zipp==4.1.2

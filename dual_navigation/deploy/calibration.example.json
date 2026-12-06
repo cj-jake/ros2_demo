@@ -1,0 +1,11 @@
+{
+  "intrinsics": [],
+  "camera_to_base": [],
+  "image_size": [],
+  "stow_rad": {},
+  "stow_tolerance_rad": 0.05,
+  "stopped_linear_mps": 0.015,
+  "stopped_angular_radps": 0.025,
+  "stop_distance_m": 0.4,
+  "max_age_s": 0.25
+}

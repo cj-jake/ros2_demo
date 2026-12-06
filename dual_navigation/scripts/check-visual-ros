@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export ROS_DOMAIN_ID=123
+exec bash scripts/ros-env bash -c '
+  set -e
+  source .runtime/ros-install/setup.bash
+  ros2 launch mobile_pick bringup.launch.py mode:=check navigation:=visual \
+    robot_config:="$PWD/ros/src/mobile_pick/config/smoke.yaml" > .runtime/visual-ros.log 2>&1 &
+  launcher=$!
+  cleanup() { kill -TERM "$launcher" 2>/dev/null || true; wait "$launcher" || true; }
+  trap cleanup EXIT
+  python3 -m ros.visual_drive_smoke
+'

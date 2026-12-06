@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Extract apt's verified dependencies locally. Do not run package maintainer
+# scripts, replace host libraries or require sudo. For software-only testing.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p .runtime/debs/partial .runtime/root
+packages=(
+  ros-lyrical-nav2-bringup ros-lyrical-slam-toolbox ros-lyrical-moveit
+  ros-lyrical-mujoco-ros2-control ros-lyrical-mujoco-ros2-control-plugins
+  ros-lyrical-ur-moveit-config ros-lyrical-ur-robot-driver
+  ros-lyrical-ros2-controllers ros-lyrical-xacro
+)
+apt-get -o "Dir::Cache::archives=$PWD/.runtime/debs" -o Dir::Cache::pkgcache="" \
+  -o Dir::Cache::srcpkgcache="" -o Debug::NoLocking=1 -o Acquire::Retries=2 \
+  --download-only --no-install-recommends -y install "${packages[@]}" "$@"
+shopt -s nullglob
+for pkg in .runtime/debs/*.deb; do
+  dpkg-deb -x "$pkg" .runtime/root
+done
