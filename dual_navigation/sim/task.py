@@ -14,12 +14,14 @@ import numpy as np
 
 from navigation import GridMap
 from vision import detect
+from visual_nav.policy import LOCAL_WEIGHTS, Policy
 
 from .evaluation import Evaluation
 from .explore import FOOTPRINT_RADIUS, _RouteChanged, _follow_route, _seed_robot_footprint
-from .navigation import Drive, pose
-from .sensors import camera_frame, estimate_pick, mask_points, observe_depth_map
+from .navigation import Drive, VisualDrive, pose
+from .sensors import camera_frame, estimate_pick, mask_points, observe_depth_map, rgbd_frame
 from .task_scene import make_task_scene
+from .task_visual import VisualTaskNavigation
 
 
 TASK = "把蓝盒放进托盘"
@@ -120,17 +122,18 @@ def _find_and_dock(drive, target, deadline):
     raise RuntimeError(f"could not find a reachable {target} from camera observations")
 
 
-def _execute(robot, drive, evaluator):
+def _execute(robot, drive, evaluator, navigation_mode, find_and_dock, capture):
     deadline = robot.data.time + 160.
     stage, error = "find_blue_box", None
     observed = {}
     try:
-        observe_depth_map(drive.renderer, robot.model, robot.data, drive.grid)
-        _seed_robot_footprint(robot, drive.grid)
-        observed["blue_box"] = _find_and_dock(drive, "blue_box", deadline)
+        if drive.grid is not None:
+            observe_depth_map(drive.renderer, robot.model, robot.data, drive.grid)
+            _seed_robot_footprint(robot, drive.grid)
+        observed["blue_box"] = find_and_dock("blue_box", deadline)
 
         stage = "grasp"
-        frame = camera_frame(robot.model, robot.data)
+        frame = capture()
         pick = estimate_pick(frame, _blue_box_mask(frame["rgb"]))
         above = np.array([0., 0., .145])
         robot.move(pick + above)
@@ -143,10 +146,10 @@ def _execute(robot, drive, evaluator):
         robot.stow()
 
         stage = "find_tray"
-        observed["tray"] = _find_and_dock(drive, "tray", deadline)
+        observed["tray"] = find_and_dock("tray", deadline)
 
         stage = "place"
-        tray = _locate(camera_frame(robot.model, robot.data), "tray")
+        tray = _locate(capture(), "tray")
         if tray is None or not (.40 < tray[0] < .91 and abs(tray[1]) < .25):
             raise RuntimeError("tray was not visible in the dock workspace")
         drop = tray + [0., 0., .051]
@@ -169,17 +172,19 @@ def _execute(robot, drive, evaluator):
         error = "task cancelled"
     finally:
         robot.wheels(0., 0.)
-    return dict(task=TASK, success=stage == "complete", stage=stage, error=error,
+    return dict(task=TASK, navigation=navigation_mode, policy_steps=drive.policy_steps,
+                success=stage == "complete", stage=stage, error=error,
                 observations=observed, evaluation=evaluator.result(),
                 base_collision_samples=drive.drive_contacts, simulation_s=robot.data.time)
 
 
-def run(text, *, seed=1, viewer=False):
+def run(text, *, seed=1, viewer=False, navigation_mode="classic"):
     if "".join(text.split()).rstrip("。.!！") != TASK:
         raise ValueError(f"目前支持的任务：{TASK}")
+    if navigation_mode not in ("classic", "visual"):
+        raise ValueError("navigation must be classic or visual")
     robot = make_task_scene(seed)
     evaluator = Evaluation(robot)
-    grid = GridMap.empty(-3., -2., 6., 6., .05)
     window = nullcontext()
     if viewer:
         from mujoco.viewer import launch_passive
@@ -187,18 +192,39 @@ def run(text, *, seed=1, viewer=False):
     with window as robot.viewer:
         with mujoco.Renderer(robot.model, height=32, width=48) as renderer:
             renderer.enable_depth_rendering()
-            return _execute(robot, Drive(robot, grid, renderer), evaluator)
+            if navigation_mode == "visual":
+                with mujoco.Renderer(robot.model, height=360, width=480) as rgbd:
+                    drive = VisualDrive(robot, renderer, Policy.load(LOCAL_WEIGHTS))
+
+                    def capture():
+                        return rgbd_frame(robot.model, robot.data, rgbd)
+
+                    def observe(target):
+                        local = _locate(capture(), target)
+                        if local is not None:
+                            return _world_point(pose(robot.data), local)
+                        return None
+
+                    controller = VisualTaskNavigation(drive, observe)
+                    return _execute(robot, drive, evaluator, navigation_mode,
+                                    controller.find_and_dock, capture)
+            grid = GridMap.empty(-3., -2., 6., 6., .05)
+            drive = Drive(robot, grid, renderer)
+            return _execute(robot, drive, evaluator, navigation_mode,
+                            lambda target, deadline: _find_and_dock(drive, target, deadline),
+                            lambda: camera_frame(robot.model, robot.data))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--task", required=True, help=TASK)
+    parser.add_argument("--navigation", choices=("classic", "visual"), default="classic")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--viewer", action="store_true", help="watch live physics on a desktop")
     parser.add_argument("--report", type=Path, help="output JSON report")
     args = parser.parse_args()
     try:
-        result = run(args.task, seed=args.seed, viewer=args.viewer)
+        result = run(args.task, seed=args.seed, viewer=args.viewer, navigation_mode=args.navigation)
     except ValueError as exc:
         parser.error(str(exc))
     text = json.dumps(result, ensure_ascii=False, indent=2)

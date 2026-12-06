@@ -121,6 +121,26 @@ class VisualDrive(Drive):
         self.policy = policy
         self.camera_disabled = camera_disabled
 
+    def depth(self):
+        if self.camera_disabled:
+            raise RuntimeError("navigation camera unavailable")
+        self.renderer.update_scene(self.robot.data, camera="drive_depth")
+        return self.renderer.render()
+
+    def guarded_step(self, candidate, step):
+        super().guarded_step(candidate, step)
+        if self.drive_contacts:
+            self.robot.wheels(0., 0.)
+            raise RuntimeError("base contact during visual navigation")
+
+    def policy_step(self, relative, step, *, depth=None):
+        candidate = self.policy.command(self.depth() if depth is None else depth, relative)
+        self.policy_steps += 1
+        if math.hypot(*relative[:2]) < .045:
+            # Final in-place alignment uses the measured dock heading.
+            candidate = (0., float(np.clip(relative[2] * 2.5, -.55, .55)))
+        self.guarded_step(candidate, step)
+
     def waypoint(self, x, y, yaw=0.):
         from visual_nav.geometry import body_goal
         robot = self.robot
@@ -134,16 +154,7 @@ class VisualDrive(Drive):
                 robot.wheels(0., 0.)
                 robot.advance(.20)
                 return
-            if self.camera_disabled:
-                raise RuntimeError("navigation camera unavailable")
-            self.renderer.update_scene(robot.data, camera="drive_depth")
-            depth = self.renderer.render()
-            candidate = self.policy.command(depth, relative)
-            self.policy_steps += 1
-            if landed:
-                # Final in-place alignment uses the measured dock heading.
-                candidate = (0., float(np.clip(relative[2]*2.5, -.55, .55)))
-            self.guarded_step(candidate, .08)
+            self.policy_step(relative, .08)
         robot.wheels(0., 0.)
         px, py, heading = pose(robot.data)
         raise RuntimeError(f"visual policy timeout at ({px:.2f}, {py:.2f}) heading {heading:.2f}, goal ({x}, {y})")

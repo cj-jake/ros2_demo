@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 
 WEIGHTS = Path(__file__).with_name("depth_policy.txt")
+LOCAL_WEIGHTS = Path(__file__).with_name("local_goal_policy.txt")
 ROWS = (9, 15, 21)
 COLS = (4, 9, 14, 19, 24, 29, 34, 39, 44)
 INPUTS = len(ROWS) * len(COLS) + 6

@@ -43,14 +43,15 @@ def observe_depth_map(renderer, model, data, grid):
                      angles[0], angles[1]-angles[0], MAX_RANGE)
 
 
-def camera_frame(model, data):
-    height, width = 360, 480
-    with mujoco.Renderer(model, height=height, width=width) as renderer:
-        renderer.update_scene(data, camera="rgbd")
-        rgb = renderer.render().copy()
-        renderer.enable_depth_rendering()
-        renderer.update_scene(data, camera="rgbd")
-        depth = renderer.render().copy()
+def rgbd_frame(model, data, renderer):
+    """Read aligned camera images with a reusable renderer."""
+    renderer.disable_depth_rendering()
+    renderer.update_scene(data, camera="rgbd")
+    rgb = renderer.render().copy()
+    renderer.enable_depth_rendering()
+    renderer.update_scene(data, camera="rgbd")
+    depth = renderer.render().copy()
+    height, width = depth.shape
     camera, base = data.camera("rgbd"), data.body("base_link")
     world_to_base = base.xmat.reshape(3, 3).T
     extrinsic = np.eye(4)
@@ -58,8 +59,13 @@ def camera_frame(model, data):
     extrinsic[:3, 3] = world_to_base @ (camera.xpos - base.xpos)
     focal = .5 * height / math.tan(math.radians(model.camera("rgbd").fovy.item()) / 2)
     return dict(rgb=rgb, depth=depth, intrinsics=np.array([focal, focal, (width-1)/2, (height-1)/2]),
-                camera_to_base=extrinsic, scan=scan(model, data),
-                angle_min=ANGLE_MIN, angle_increment=ANGLE_INCREMENT)
+                camera_to_base=extrinsic)
+
+
+def camera_frame(model, data):
+    with mujoco.Renderer(model, height=360, width=480) as renderer:
+        frame = rgbd_frame(model, data, renderer)
+    return dict(frame, scan=scan(model, data), angle_min=ANGLE_MIN, angle_increment=ANGLE_INCREMENT)
 
 
 def mask_points(frame, mask):
