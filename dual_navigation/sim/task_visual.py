@@ -26,13 +26,13 @@ class VisualTaskNavigation:
         self.camera_forward = float(camera.pos[0])
         self.vertical_fov = math.radians(float(camera.fovy.item()))
 
-    def _turn(self, heading, deadline):
+    def _turn(self, heading, deadline, *, goal=None):
         end = min(deadline, self.robot.data.time + 6.)
         while self.robot.data.time + STEP <= end:
             error = wrap(heading - pose(self.robot.data)[2])
             if abs(error) < .085:
                 return
-            self.drive.guarded_step((0., max(-.9, min(.9, 2.5 * error))), STEP)
+            self.drive.guarded_step((0., max(-.9, min(.9, 2.5 * error))), STEP, goal=goal)
         self.robot.wheels(0., 0.)
         raise RuntimeError("visual search could not turn to inspect the next direction")
 
@@ -73,7 +73,7 @@ class VisualTaskNavigation:
         if math.dist((x, y), goal[:2]) > .045:
             travel_heading = math.atan2(goal[1] - y, goal[0] - x)
             if abs(wrap(travel_heading - heading)) > .15:
-                self._turn(travel_heading, deadline)
+                self._turn(travel_heading, deadline, goal=goal)
         end = min(deadline, self.robot.data.time + 28.)
         best = math.inf
         last_progress = self.robot.data.time
@@ -105,7 +105,7 @@ class VisualTaskNavigation:
                 break
             forward, left, final_heading = relative
             travel_heading = math.atan2(left, forward) if distance >= .045 else final_heading
-            self.drive.policy_step((forward, left, travel_heading), STEP, depth=depth)
+            self.drive.policy_step((forward, left, travel_heading), STEP, depth=depth, goal=goal)
         self.robot.wheels(0., 0.)
         return False, seen
 

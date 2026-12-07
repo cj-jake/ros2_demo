@@ -6,6 +6,8 @@ import time
 import mujoco
 import numpy as np
 
+from .trajectory import draw
+
 
 ARM = ("shoulder_pan", "shoulder_lift", "elbow", "wrist_1", "wrist_2", "wrist_3")
 APPROACH_ORIENTATION = np.diag([1., -1., -1.])
@@ -36,12 +38,14 @@ class Robot:
         mujoco.mj_forward(model, data)
         self.advance(.45)
 
-    def advance(self, seconds):
+    def advance(self, seconds, *, navigation_path=(), navigation_goal=None):
         start = time.monotonic()
         mujoco.mj_step(self.model, self.data, nstep=round(seconds/self.model.opt.timestep))
         if self.viewer is not None:
             if not self.viewer.is_running():
                 raise KeyboardInterrupt
+            with self.viewer.lock():
+                draw(self.viewer, navigation_path, navigation_goal)
             self.viewer.sync()
             time.sleep(max(0., seconds - (time.monotonic() - start)))
 

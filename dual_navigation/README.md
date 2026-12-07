@@ -33,7 +33,8 @@ MUJOCO_GL=egl .venv/bin/python -m sim.benchmark --navigation both --runs 12 \
 ```
 
 桌面环境可以用 `MUJOCO_GL=glfw .venv/bin/python -m sim.demo --navigation visual --viewer`
-观看取放。加 `--fault obstacle` 可注入障碍，加 `--fault stale_scan` 可模拟雷达超时。
+观看取放。蓝色箭头轨迹显示底盘按雷达放行速度预测的未来 1 秒走向，橙色圆点标出当前导航目标。
+加 `--fault obstacle` 可注入障碍，加 `--fault stale_scan` 可模拟雷达超时。
 
 传统仿真首段驶向 A 台时采集多方向深度画面；A 到 B 用相机地图上的 A* 到预停靠点，再低速到站。视觉仿真全程用前视相机给出候选速度。两种仿真均使用模拟器提供的底盘姿态作为理想里程计，不能据此推断实机漂移表现。仿真另用物体真实位置和接触数据评分；这些数据不进入视觉模型。
 

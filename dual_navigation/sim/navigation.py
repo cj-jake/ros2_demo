@@ -5,6 +5,7 @@ import math
 import numpy as np
 
 from .sensors import ANGLE_INCREMENT, ANGLE_MIN, observe_depth_map, scan
+from .trajectory import predict
 
 
 def gate_velocity(v, w, ranges, angle_min, angle_increment, age):
@@ -37,6 +38,8 @@ def pose(data):
 
 
 class Drive:
+    show_trajectory = False
+
     def __init__(self, robot, grid=None, renderer=None):
         self.robot = robot
         self.grid = grid
@@ -51,9 +54,9 @@ class Drive:
         self.drive_contacts = 0
         self.floor = robot.model.geom("floor").id
 
-    def guarded_step(self, candidate, step):
+    def guarded_step(self, candidate, step, *, goal=None):
         robot = self.robot
-        px, py, _ = pose(robot.data)
+        start_pose = pose(robot.data)
         if not self.scan_disabled and robot.data.time - self.stamp >= .10:
             self.ranges = scan(robot.model, robot.data)
             self.stamp = robot.data.time
@@ -61,14 +64,18 @@ class Drive:
                                 robot.data.time-self.stamp)
         self.vetoes += int(allowed != candidate)
         robot.wheels(*allowed)
-        robot.advance(step)
+        if self.show_trajectory and robot.viewer is not None:
+            path = predict(start_pose, *allowed)
+            robot.advance(step, navigation_path=path, navigation_goal=goal)
+        else:
+            robot.advance(step)
         groups = robot.model.geom_group
         for a, b in robot.data.contact.geom:
             if self.floor not in (a, b) and {groups[a], groups[b]} == {0, 1}:
                 self.drive_contacts += 1
                 break
         bx, by, _ = pose(robot.data)
-        self.travel += math.hypot(bx-px, by-py)
+        self.travel += math.hypot(bx-start_pose[0], by-start_pose[1])
 
     def waypoint(self, x, y, yaw=None, *, deadline=None, check_step=None, turn_only=False):
         robot = self.robot
@@ -116,6 +123,8 @@ class Drive:
 
 
 class VisualDrive(Drive):
+    show_trajectory = True
+
     def __init__(self, robot, renderer, policy, camera_disabled=False):
         super().__init__(robot, renderer=renderer)
         self.policy = policy
@@ -127,19 +136,19 @@ class VisualDrive(Drive):
         self.renderer.update_scene(self.robot.data, camera="drive_depth")
         return self.renderer.render()
 
-    def guarded_step(self, candidate, step):
-        super().guarded_step(candidate, step)
+    def guarded_step(self, candidate, step, *, goal=None):
+        super().guarded_step(candidate, step, goal=goal)
         if self.drive_contacts:
             self.robot.wheels(0., 0.)
             raise RuntimeError("base contact during visual navigation")
 
-    def policy_step(self, relative, step, *, depth=None):
+    def policy_step(self, relative, step, *, depth=None, goal=None):
         candidate = self.policy.command(self.depth() if depth is None else depth, relative)
         self.policy_steps += 1
         if math.hypot(*relative[:2]) < .045:
             # Final in-place alignment uses the measured dock heading.
             candidate = (0., float(np.clip(relative[2] * 2.5, -.55, .55)))
-        self.guarded_step(candidate, step)
+        self.guarded_step(candidate, step, goal=goal)
 
     def waypoint(self, x, y, yaw=0.):
         from visual_nav.geometry import body_goal
@@ -154,7 +163,7 @@ class VisualDrive(Drive):
                 robot.wheels(0., 0.)
                 robot.advance(.20)
                 return
-            self.policy_step(relative, .08)
+            self.policy_step(relative, .08, goal=(x, y))
         robot.wheels(0., 0.)
         px, py, heading = pose(robot.data)
         raise RuntimeError(f"visual policy timeout at ({px:.2f}, {py:.2f}) heading {heading:.2f}, goal ({x}, {y})")
